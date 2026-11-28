@@ -124,6 +124,13 @@ class MasterMeshService {
   }
 
   private startNativeRadio(): void {
+    if (Platform.OS === 'web') {
+      this.radioStatus = 'scanning';
+      this.recordPeerSeen('demo_peer_alex', 'Direct Peer', -65, 'Alex [Node 8F2A]');
+      this.recordPeerSeen('demo_peer_sarah', 'In Range', -78, 'Sarah [Node C410]');
+      this.notifyListeners();
+      return;
+    }
     if (BleMeshModule?.startRadio) {
       try {
         this.radioStatus = 'scanning';
