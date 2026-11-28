@@ -14,12 +14,60 @@ const STORAGE_KEY_MESSAGES = 'echo_web_messages';
 const STORAGE_KEY_NAME = 'echo_web_display_name';
 const STORAGE_KEY_ROOMS = 'echo_web_saved_rooms';
 
+const DEFAULT_DEMO_MESSAGES: MessageRecord[] = [
+  {
+    id: 'demo-1',
+    peer_id: 'global_mesh_room',
+    sender: 'Sarah [Node C410]',
+    content: 'Welcome to the Echo mesh! Anyone nearby?',
+    timestamp: Date.now() - 1000 * 60 * 8,
+    status: 'delivered',
+  },
+  {
+    id: 'demo-2',
+    peer_id: 'global_mesh_room',
+    sender: 'Alex [Node 8F2A]',
+    content: 'Hey Sarah! Connected via off-grid BLE from about 15 meters away.',
+    timestamp: Date.now() - 1000 * 60 * 5,
+    status: 'delivered',
+  },
+  {
+    id: 'demo-3',
+    peer_id: 'global_mesh_room',
+    sender: 'me',
+    content: 'Hey everyone, off-grid signal is strong. Messages are routing fine.',
+    timestamp: Date.now() - 1000 * 60 * 2,
+    status: 'delivered',
+  },
+  {
+    id: 'demo-4',
+    peer_id: 'demo_peer_alex',
+    sender: 'Alex [Node 8F2A]',
+    content: 'Hey! This is a direct 1-on-1 private chat. Only our two devices can read this.',
+    timestamp: Date.now() - 1000 * 60 * 6,
+    status: 'delivered',
+  },
+  {
+    id: 'demo-5',
+    peer_id: 'demo_peer_alex',
+    sender: 'me',
+    content: 'Awesome! End-to-end encrypted with XChaCha20-Poly1305.',
+    timestamp: Date.now() - 1000 * 60 * 3,
+    status: 'delivered',
+  },
+];
+
 function getStoredMessages(): MessageRecord[] {
   try {
     const raw = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY_MESSAGES) : null;
-    return raw ? JSON.parse(raw) : [];
+    if (raw) {
+      return JSON.parse(raw);
+    }
+    // Seed default demo messages for previewing the chat UI
+    setStoredMessages(DEFAULT_DEMO_MESSAGES);
+    return DEFAULT_DEMO_MESSAGES;
   } catch {
-    return [];
+    return DEFAULT_DEMO_MESSAGES;
   }
 }
 
@@ -86,7 +134,11 @@ export async function getSavedRooms(): Promise<string[]> {
   try {
     if (typeof window !== 'undefined') {
       const raw = window.localStorage.getItem(STORAGE_KEY_ROOMS);
-      return raw ? JSON.parse(raw) : [];
+      if (raw) return JSON.parse(raw);
+      // Seed a default demo room for web preview
+      const demoRooms = ['rescue'];
+      window.localStorage.setItem(STORAGE_KEY_ROOMS, JSON.stringify(demoRooms));
+      return demoRooms;
     }
     return [];
   } catch {

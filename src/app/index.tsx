@@ -3,7 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,12 +15,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DiscoveredPeer, MeshService, RadioStatus } from '../lib/MeshService';
 import { getDisplayName, saveDisplayName, getSavedRooms, saveRoom } from '../lib/store';
 
-// CHANGED (AI Issue 11): Helper function to translate raw dBm into visual signal bars
-const getSignalBars = (rssi: number) => {
-  if (rssi >= -60) return '📶 Strong';
-  if (rssi >= -75) return '📶 Good';
-  if (rssi >= -90) return '📶 Fair';
-  return '📶 Weak';
+const getSignalText = (rssi: number) => {
+  if (rssi >= -60) return 'Strong signal';
+  if (rssi >= -75) return 'Good signal';
+  if (rssi >= -90) return 'Fair signal';
+  return 'Weak signal';
 };
 
 export default function DiscoverScreen() {
@@ -29,8 +28,6 @@ export default function DiscoverScreen() {
   const [radioState, setRadioState] = useState<RadioStatus>('scanning');
   const [peers, setPeers] = useState<DiscoveredPeer[]>([]);
   const [isPulsing, setIsPulsing] = useState(false);
-  const [nodeId, setNodeId] = useState<string>('Initializing...');
-  
   const [displayName, setDisplayName] = useState('Anonymous');
   const [editName, setEditName] = useState('');
   const [isEditing, setIsEditing] = useState(false);
@@ -41,7 +38,6 @@ export default function DiscoverScreen() {
   const syncMeshState = useCallback(() => {
     setRadioState(MeshService.getRadioStatus());
     setPeers(MeshService.getDiscoveredPeers());
-    setNodeId(MeshService.getMyNodeId());
     getSavedRooms().then(setSavedRooms);
   }, []);
 
@@ -61,11 +57,8 @@ export default function DiscoverScreen() {
       syncMeshState();
     });
 
-    const interval = setInterval(syncMeshState, 2000);
-
     return () => {
       unsubscribe();
-      clearInterval(interval);
     };
   }, [syncMeshState]);
 
@@ -73,7 +66,7 @@ export default function DiscoverScreen() {
     setIsPulsing(true);
     MeshService.pulseScanner();
     syncMeshState();
-    setTimeout(() => setIsPulsing(false), 1200);
+    setTimeout(() => setIsPulsing(false), 1000);
   };
 
   const openChatWithPeer = (peerId: string) => {
@@ -98,71 +91,71 @@ export default function DiscoverScreen() {
     setIsEditing(false);
   };
 
-  const getStatusBanner = () => {
-    // Dark-themed status cards with subtle borders
+  const getStatusInfo = () => {
     if (radioState === 'off') {
       return {
-        icon: '🔴',
-        title: 'Offline',
-        subtitle: 'Bluetooth or Location is turned off.',
-        bg: '#2A1215',
-        border: '#4C1D24',
-        textColor: '#F87171',
+        dotColor: '#EF4444',
+        label: 'Offline • Radio disabled',
       };
     }
     if (radioState === 'connecting') {
       return {
-        icon: '🟡',
-        title: 'Connecting',
-        subtitle: 'Linking to nearby phones...',
-        bg: '#2D1F08',
-        border: '#54380E',
-        textColor: '#FBBF24',
+        dotColor: '#F59E0B',
+        label: 'Connecting to mesh...',
+      };
+    }
+    if (peers.length > 0) {
+      return {
+        dotColor: '#10B981',
+        label: `${peers.length} peer${peers.length === 1 ? '' : 's'} in range`,
       };
     }
     return {
-      icon: '🟢',
-      title: 'Active',
-      subtitle: 'Looking for nearby phones...',
-      bg: '#062817',
-      border: '#0B4D2C',
-      textColor: '#4ADE80',
+      dotColor: '#A855F7',
+      label: 'Scanning for nearby devices...',
     };
   };
 
-  const banner = getStatusBanner();
+  const statusInfo = getStatusInfo();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.contentContainer}
+        refreshControl={
+          <RefreshControl
+            refreshing={isPulsing}
+            onRefresh={handleManualScan}
+            tintColor="#C084FC"
+            colors={['#7C3AED']}
+          />
+        }
       >
+        {/* HEADER WITH DISCOVER TITLE, STATUS SUBTITLE, AND SCAN BUTTON */}
         <View style={styles.headerRow}>
-          <Text style={styles.screenTitle}>Discover</Text>
-        </View>
-
-        {/* 1. LIVE RADIO STATUS BANNER */}
-        <View
-          style={[
-            styles.statusCard,
-            { backgroundColor: banner.bg, borderColor: banner.border },
-          ]}
-        >
-          <View style={styles.statusHeaderRow}>
-            <Text style={styles.statusEmoji}>{banner.icon}</Text>
-            <View style={styles.statusTextColumn}>
-              <Text style={[styles.statusTitle, { color: banner.textColor }]}>
-                {banner.title}
-              </Text>
-              <Text style={[styles.statusSubtitle, { color: banner.textColor }]}>
-                {banner.subtitle}
-              </Text>
+          <View style={styles.headerTitleColumn}>
+            <Text style={styles.screenTitle}>Discover</Text>
+            <View style={styles.statusSubtitleRow}>
+              <View style={[styles.statusDot, { backgroundColor: statusInfo.dotColor }]} />
+              <Text style={styles.statusSubtitleText}>{statusInfo.label}</Text>
             </View>
           </View>
+          <TouchableOpacity
+            style={styles.scanButton}
+            onPress={handleManualScan}
+            disabled={isPulsing}
+            activeOpacity={0.7}
+          >
+            {isPulsing ? (
+              <ActivityIndicator size="small" color="#C084FC" />
+            ) : (
+              <Text style={styles.scanButtonText}>Scan</Text>
+            )}
+          </TouchableOpacity>
         </View>
 
-        {/* 2. MY PROFILE CARD */}
+        {/* 1. MY PROFILE CARD */}
         <View style={styles.card}>
           <Text style={styles.cardSectionTitle}>My Profile</Text>
           {isEditing ? (
@@ -172,6 +165,7 @@ export default function DiscoverScreen() {
                 value={editName}
                 onChangeText={setEditName}
                 placeholder="Enter display name"
+                placeholderTextColor="#6B7280"
                 maxLength={20}
                 autoFocus={true}
               />
@@ -184,26 +178,27 @@ export default function DiscoverScreen() {
               <View style={styles.idBadge}>
                 <Text style={styles.idBadgeText}>{displayName}</Text>
               </View>
-              <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => setIsEditing(true)}>
-                <Text style={styles.secondaryActionBtnText}>Edit Name</Text>
+              <TouchableOpacity
+                style={styles.secondaryActionBtn}
+                onPress={() => setIsEditing(true)}
+              >
+                <Text style={styles.secondaryActionBtnText}>Edit</Text>
               </TouchableOpacity>
             </View>
           )}
-          {}
         </View>
 
-        {/* 3. NEARBY DEVICES */}
+        {/* 2. NEARBY DEVICES */}
         <View style={styles.card}>
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.cardSectionTitle}>Nearby Devices</Text>
-            <Text style={styles.peerCounterText}>{peers.length} in range</Text>
+            <Text style={styles.peerCounterText}>{peers.length} detected</Text>
           </View>
 
           {peers.length === 0 ? (
             <View style={styles.emptyStateBox}>
-              <ActivityIndicator size="large" color="#7C3AED" />
               <Text style={styles.emptyStateText}>
-                No devices in range. Keep phones within 15–30 meters.
+                No devices in range. Keep devices within 15–30 meters.
               </Text>
             </View>
           ) : (
@@ -213,8 +208,7 @@ export default function DiscoverScreen() {
                   <Text style={styles.peerTagText}>{peer.tag}</Text>
                   <Text style={styles.peerStatusText}>
                     {peer.status}
-                    {/* Renders "📶 Strong" instead of raw numbers */}
-                    {typeof peer.rssi === 'number' ? `\n${getSignalBars(peer.rssi)}` : ''}
+                    {typeof peer.rssi === 'number' ? ` • ${getSignalText(peer.rssi)}` : ''}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -228,20 +222,21 @@ export default function DiscoverScreen() {
           )}
         </View>
 
-        {/* 4. ROOMS (PUBLIC & PRIVATE) */}
+        {/* 3. ROOMS (PUBLIC & PRIVATE) */}
         <View style={styles.card}>
-          <Text style={styles.cardSectionTitle}>Rooms</Text>
+          <Text style={styles.cardSectionTitle}>Channels</Text>
 
-          {/* Public Room */}
+          {/* Public Broadcast Room */}
           <TouchableOpacity
             style={styles.channelRow}
             onPress={() => openChatWithPeer('global_mesh_room')}
           >
             <View style={styles.channelInfo}>
               <Text style={styles.channelName}>Public Room</Text>
+              <Text style={styles.channelSubtitle}>Open mesh broadcast</Text>
             </View>
             <View style={styles.openChannelBadge}>
-              <Text style={styles.openChannelBadgeText}>Chat</Text>
+              <Text style={styles.openChannelBadgeText}>Open</Text>
             </View>
           </TouchableOpacity>
 
@@ -254,19 +249,20 @@ export default function DiscoverScreen() {
             >
               <View style={styles.channelInfo}>
                 <Text style={styles.channelName}>#{room}</Text>
+                <Text style={styles.channelSubtitle}>Private channel</Text>
               </View>
               <View style={styles.openChannelBadge}>
-                <Text style={styles.openChannelBadgeText}>Chat</Text>
+                <Text style={styles.openChannelBadgeText}>Open</Text>
               </View>
             </TouchableOpacity>
           ))}
 
-          {/* Create or Join Private Room */}
+          {/* Join Private Room Input */}
           <View style={styles.joinRoomRow}>
             <TextInput
               style={styles.roomInput}
-              placeholder="Private room name"
-              placeholderTextColor="#9CA3AF"
+              placeholder="Join or create channel (e.g. general)"
+              placeholderTextColor="#6B7280"
               value={newRoomName}
               onChangeText={setNewRoomName}
               autoCapitalize="none"
@@ -277,19 +273,7 @@ export default function DiscoverScreen() {
             </TouchableOpacity>
           </View>
         </View>
-
       </ScrollView>
-
-      {/* 5. FLOATING SCAN BUTTON (AI Issue 9: Ensured this is the single unified scan button) */}
-      <TouchableOpacity
-        style={styles.fabScanButton}
-        onPress={handleManualScan}
-        activeOpacity={0.85}
-      >
-        <Text style={styles.fabScanButtonText}>
-          {isPulsing ? 'Scanning...' : '📡 Refresh / Scan'}
-        </Text>
-      </TouchableOpacity>
     </SafeAreaView>
   );
 }
@@ -297,45 +281,146 @@ export default function DiscoverScreen() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#0B0C10' },
   scrollView: { flex: 1 },
-  contentContainer: { padding: 16, paddingBottom: 100, gap: 16 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
-  screenTitle: { fontSize: 24, fontWeight: 'bold', color: '#FFFFFF' },
-  statusCard: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 12 },
-  statusHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  statusEmoji: { fontSize: 22 },
-  statusTextColumn: { flex: 1 },
-  statusTitle: { fontSize: 16, fontWeight: 'bold' },
-  statusSubtitle: { fontSize: 13, marginTop: 2 },
-  card: { backgroundColor: '#13141B', borderRadius: 14, padding: 16, borderWidth: 1, borderColor: '#22232E', gap: 12 },
-  cardSectionTitle: { fontSize: 16, fontWeight: 'bold', color: '#F4F4F5' },
+  contentContainer: { padding: 16, paddingBottom: 90, gap: 16 },
+
+  headerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  headerTitleColumn: { gap: 4 },
+  screenTitle: { fontSize: 26, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.5 },
+  statusSubtitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusSubtitleText: { fontSize: 13, color: '#9CA3AF' },
+
+  scanButton: {
+    backgroundColor: '#1E202B',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#2F3242',
+    minWidth: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scanButtonText: { color: '#C084FC', fontSize: 13, fontWeight: '600' },
+
+  card: {
+    backgroundColor: '#13141B',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#22232E',
+    gap: 12,
+  },
+  cardSectionTitle: { fontSize: 14, fontWeight: '600', color: '#9CA3AF', textTransform: 'uppercase', letterSpacing: 0.5 },
+
   identityRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   editNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  nameInput: { flex: 1, backgroundColor: '#1C1D26', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15, borderWidth: 1, borderColor: '#2E303E', color: '#FFFFFF' },
-  idBadge: { backgroundColor: '#1C1D26', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: '#2E303E' },
-  idBadgeText: { fontSize: 15, fontWeight: 'bold', color: '#FFFFFF' },
-  primaryActionBtn: { backgroundColor: '#7C3AED', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8 },
+  nameInput: {
+    flex: 1,
+    backgroundColor: '#1C1D26',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 15,
+    borderWidth: 1,
+    borderColor: '#2E303E',
+    color: '#FFFFFF',
+  },
+  idBadge: {
+    backgroundColor: '#1C1D26',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#2E303E',
+  },
+  idBadgeText: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
+  primaryActionBtn: {
+    backgroundColor: '#7C3AED',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 8,
+  },
   primaryActionBtnText: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
-  secondaryActionBtn: { backgroundColor: '#2E1065', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: '#4C1D95' },
+  secondaryActionBtn: {
+    backgroundColor: '#1E202B',
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#2F3242',
+  },
   secondaryActionBtnText: { color: '#C084FC', fontWeight: '600', fontSize: 13 },
+
   sectionHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  peerCounterText: { fontSize: 12, fontWeight: '600', color: '#9CA3AF' },
-  emptyStateBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 24, paddingHorizontal: 16, gap: 12 },
-  emptyStateText: { fontSize: 13, color: '#9CA3AF', textAlign: 'center', lineHeight: 19 },
-  peerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#22232E' },
+  peerCounterText: { fontSize: 12, color: '#6B7280' },
+  emptyStateBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: 20 },
+  emptyStateText: { fontSize: 13, color: '#6B7280', textAlign: 'center' },
+
+  peerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#1E202B',
+  },
   peerInfo: { flex: 1 },
-  peerTagText: { fontSize: 15, fontWeight: 'bold', color: '#FFFFFF' },
-  peerStatusText: { fontSize: 12, color: '#34D399', marginTop: 2 },
-  messagePeerBtn: { backgroundColor: '#7C3AED', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16 },
+  peerTagText: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
+  peerStatusText: { fontSize: 12, color: '#10B981', marginTop: 2 },
+  messagePeerBtn: {
+    backgroundColor: '#7C3AED',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
   messagePeerBtnText: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
-  channelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#1C1D26', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#2E303E' },
+
+  channelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    backgroundColor: '#181922',
+    padding: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#242634',
+  },
   channelInfo: { flex: 1, paddingRight: 8 },
-  channelName: { fontSize: 15, fontWeight: 'bold', color: '#FFFFFF' },
-  openChannelBadge: { backgroundColor: '#7C3AED', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
-  openChannelBadgeText: { color: '#FFFFFF', fontSize: 13, fontWeight: 'bold' },
+  channelName: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
+  channelSubtitle: { fontSize: 12, color: '#6B7280', marginTop: 1 },
+  openChannelBadge: {
+    backgroundColor: '#1E202B',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#2F3242',
+  },
+  openChannelBadgeText: { color: '#C084FC', fontSize: 12, fontWeight: '600' },
+
   joinRoomRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  roomInput: { flex: 1, backgroundColor: '#1C1D26', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 9, fontSize: 14, borderWidth: 1, borderColor: '#2E303E', color: '#FFFFFF' },
-  joinRoomBtn: { backgroundColor: '#7C3AED', paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8 },
+  roomInput: {
+    flex: 1,
+    backgroundColor: '#181922',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    fontSize: 14,
+    borderWidth: 1,
+    borderColor: '#242634',
+    color: '#FFFFFF',
+  },
+  joinRoomBtn: {
+    backgroundColor: '#7C3AED',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 8,
+  },
   joinRoomBtnText: { color: '#FFFFFF', fontWeight: '600', fontSize: 13 },
-  fabScanButton: { position: 'absolute', right: 20, bottom: 24, backgroundColor: '#7C3AED', paddingHorizontal: 18, paddingVertical: 12, borderRadius: 28, elevation: 4, shadowColor: '#7C3AED', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.4, shadowRadius: 6 },
-  fabScanButtonText: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 14 },
 });

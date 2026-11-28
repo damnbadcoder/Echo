@@ -4,6 +4,16 @@ Echo is a decentralized, off-grid peer-to-peer messaging application for Android
 
 ---
 
+## Preview
+
+<p align="center">
+  <img src="assets/screenshots/discover.png" width="300" alt="Discover Screen" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="assets/screenshots/chat.png" width="300" alt="Chat Screen" />
+</p>
+
+---
+
 ## Current Features
 
 - **Off-Grid BLE Transport:** Communicates directly between Android devices using custom GATT server and client native modules.
